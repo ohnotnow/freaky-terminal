@@ -68,6 +68,20 @@ body.global-strobe::before {
   will-change: transform, filter;
 }
 
+.terminal-frame::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(circle at 35% 35%, rgba(255, 120, 246, 0.45), transparent 44%),
+    radial-gradient(circle at 68% 62%, rgba(75, 255, 218, 0.42), transparent 46%),
+    radial-gradient(circle at 52% 45%, rgba(255, 255, 255, 0.3), transparent 52%);
+  filter: blur(24px);
+}
+
 .terminal {
   width: 100%;
   height: 100%;
@@ -168,12 +182,18 @@ body.global-strobe::before {
 }
 
 .terminal-frame.effect-bloom {
-  animation: bloom-overdrive 1.2s ease;
+  animation: bloom-overdrive 1.7s ease;
   filter:
-    brightness(1.2)
-    saturate(1.55)
-    drop-shadow(0 0 22px rgba(76, 255, 197, 0.75))
-    drop-shadow(0 0 38px rgba(255, 89, 194, 0.55));
+    brightness(1.55)
+    saturate(2.2)
+    contrast(1.24)
+    drop-shadow(0 0 28px rgba(76, 255, 197, 0.98))
+    drop-shadow(0 0 64px rgba(255, 89, 194, 0.88))
+    drop-shadow(0 0 92px rgba(255, 255, 255, 0.55));
+}
+
+.terminal-frame.effect-bloom::after {
+  animation: bloom-halo 1.7s ease;
 }
 
 .terminal-frame.effect-strobe {
@@ -323,13 +343,43 @@ body.global-strobe::before {
   }
   35% {
     filter:
-      brightness(1.35)
-      saturate(1.85)
-      drop-shadow(0 0 26px rgba(76, 255, 197, 0.8))
-      drop-shadow(0 0 44px rgba(255, 89, 194, 0.62));
+      brightness(2.1)
+      saturate(2.9)
+      contrast(1.35)
+      drop-shadow(0 0 34px rgba(76, 255, 197, 1))
+      drop-shadow(0 0 88px rgba(255, 89, 194, 0.95))
+      drop-shadow(0 0 120px rgba(255, 255, 255, 0.75));
+  }
+  58% {
+    filter:
+      brightness(1.75)
+      saturate(2.5)
+      contrast(1.26)
+      drop-shadow(0 0 30px rgba(76, 255, 197, 0.95))
+      drop-shadow(0 0 74px rgba(255, 89, 194, 0.82))
+      drop-shadow(0 0 102px rgba(255, 255, 255, 0.62));
   }
   100% {
     filter: brightness(1) saturate(1);
+  }
+}
+
+@keyframes bloom-halo {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  62% {
+    opacity: 0.82;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
   }
 }
 

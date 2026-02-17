@@ -72,7 +72,7 @@ const EFFECT_DURATION_MS = {
   invert: 950,
   warp: 1100,
   zoom: 700,
-  bloom: 1200,
+  bloom: 1800,
   strobe: 420,
   spin: 1300,
   prism: 1000,

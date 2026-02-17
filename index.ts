@@ -55,6 +55,23 @@ const periodicEffects = [
   "prism",
 ] as const;
 
+const bloomWeightedEffects: readonly EffectName[] = [
+  "bloom",
+  "bloom",
+  "bloom",
+  "bloom",
+  "bloom",
+  "zoom",
+  "prism",
+  "strobe",
+  "glitch",
+  "warp",
+  "invert",
+  "spin",
+  "tilt",
+  "flip",
+];
+
 const pickRandom = <T>(items: readonly T[]): T => {
   const index = Math.floor(Math.random() * items.length);
   return items[index] ?? items[0]!;
@@ -176,10 +193,13 @@ const runCommand = async (line: string, state: ClientState): Promise<CommandResu
     return { output: `server time: ${new Date().toLocaleString()}` };
   }
   if (lower === "vibe") {
-    const count = 2 + Math.floor(Math.random() * 3);
+    const count = 3 + Math.floor(Math.random() * 3);
     return {
       output: pickRandom(weirdWhispers),
-      effects: Array.from({ length: count }, () => pickRandom(periodicEffects)),
+      effects: [
+        "bloom",
+        ...Array.from({ length: count }, () => pickRandom(bloomWeightedEffects)),
+      ],
     };
   }
   if (lower === "freak") {
@@ -333,16 +353,16 @@ if (!server) {
 }
 
 setInterval(() => {
-  if (sockets.size === 0 || Math.random() > 0.9) {
+  if (sockets.size === 0 || Math.random() > 0.96) {
     return;
   }
 
-  const burstSize = 2 + Math.floor(Math.random() * 4);
+  const burstSize = 3 + Math.floor(Math.random() * 4);
   for (const ws of sockets) {
     for (let i = 0; i < burstSize; i += 1) {
-      emitEffect(ws, pickRandom(periodicEffects));
+      emitEffect(ws, pickRandom(bloomWeightedEffects));
     }
   }
-}, 1_200);
+}, 900);
 
 console.log(`Freaky terminal server listening on http://localhost:${server.port}`);
