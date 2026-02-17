@@ -65,6 +65,34 @@ const triggerGlitchBand = () => {
   glitchBand.classList.add("active");
 };
 
+const randomRange = (min, max) => Math.random() * (max - min) + min;
+
+const neonColor = (alpha = 0.55) => {
+  const hue = Math.floor(randomRange(0, 360));
+  const sat = Math.floor(randomRange(82, 100));
+  const light = Math.floor(randomRange(56, 72));
+  return `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+};
+
+const randomizeAura = () => {
+  frame.style.setProperty("--halo-a-x", `${randomRange(20, 80)}%`);
+  frame.style.setProperty("--halo-a-y", `${randomRange(18, 82)}%`);
+  frame.style.setProperty("--halo-b-x", `${randomRange(18, 82)}%`);
+  frame.style.setProperty("--halo-b-y", `${randomRange(18, 82)}%`);
+  frame.style.setProperty("--halo-c-x", `${randomRange(18, 82)}%`);
+  frame.style.setProperty("--halo-c-y", `${randomRange(18, 82)}%`);
+  frame.style.setProperty("--halo-a-color", neonColor(0.58));
+  frame.style.setProperty("--halo-b-color", neonColor(0.56));
+  frame.style.setProperty("--halo-c-color", neonColor(0.4));
+
+  document.documentElement.style.setProperty("--bg-spot-a-x", `${randomRange(5, 95)}%`);
+  document.documentElement.style.setProperty("--bg-spot-a-y", `${randomRange(5, 95)}%`);
+  document.documentElement.style.setProperty("--bg-spot-b-x", `${randomRange(5, 95)}%`);
+  document.documentElement.style.setProperty("--bg-spot-b-y", `${randomRange(5, 95)}%`);
+  document.documentElement.style.setProperty("--bg-spot-a-color", neonColor(0.22));
+  document.documentElement.style.setProperty("--bg-spot-b-color", neonColor(0.24));
+};
+
 const EFFECT_DURATION_MS = {
   glitch: 900,
   tilt: 1100,
@@ -81,38 +109,52 @@ const EFFECT_DURATION_MS = {
 
 const createGhostBlast = () => {
   const rect = frame.getBoundingClientRect();
-  const ghost = frame.cloneNode(true);
-  ghost.classList.add("ghost-blast");
-  ghost.removeAttribute("id");
-  ghost.style.left = `${rect.left + rect.width / 2}px`;
-  ghost.style.top = `${rect.top + rect.height / 2}px`;
-  ghost.style.width = `${rect.width}px`;
-  ghost.style.height = `${rect.height}px`;
+  const layers = 3;
+  for (let i = 0; i < layers; i += 1) {
+    const ghost = frame.cloneNode(true);
+    ghost.classList.add("ghost-blast");
+    ghost.removeAttribute("id");
+    ghost.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"));
+    ghost.style.left = `${rect.left}px`;
+    ghost.style.top = `${rect.top}px`;
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
 
-  const sourceCanvases = frame.querySelectorAll("canvas");
-  const ghostCanvases = ghost.querySelectorAll("canvas");
-  sourceCanvases.forEach((canvas, index) => {
-    const cloneCanvas = ghostCanvases[index];
-    if (!(cloneCanvas instanceof HTMLCanvasElement) || !(canvas instanceof HTMLCanvasElement)) {
-      return;
-    }
-    cloneCanvas.width = canvas.width;
-    cloneCanvas.height = canvas.height;
-    const ctx = cloneCanvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
-    ctx.drawImage(canvas, 0, 0);
-  });
+    const drift = i === 0 ? 0 : randomRange(40, 220);
+    const theta = randomRange(0, Math.PI * 2);
+    ghost.style.setProperty("--blast-x", `${Math.cos(theta) * drift}px`);
+    ghost.style.setProperty("--blast-y", `${Math.sin(theta) * drift}px`);
+    ghost.style.setProperty("--blast-rotate", `${randomRange(-22, 22)}deg`);
+    ghost.style.setProperty("--blast-scale", `${randomRange(2.1, 3.6)}`);
+    ghost.style.setProperty("--blast-hue", `${randomRange(-45, 45)}deg`);
+    ghost.style.setProperty("--blast-duration", `${Math.floor(randomRange(850, 1320))}ms`);
+    ghost.style.setProperty("--blast-delay", `${i * 45}ms`);
 
-  document.body.appendChild(ghost);
-  ghost.addEventListener(
-    "animationend",
-    () => {
-      ghost.remove();
-    },
-    { once: true },
-  );
+    const sourceCanvases = frame.querySelectorAll("canvas");
+    const ghostCanvases = ghost.querySelectorAll("canvas");
+    sourceCanvases.forEach((canvas, index) => {
+      const cloneCanvas = ghostCanvases[index];
+      if (!(cloneCanvas instanceof HTMLCanvasElement) || !(canvas instanceof HTMLCanvasElement)) {
+        return;
+      }
+      cloneCanvas.width = canvas.width;
+      cloneCanvas.height = canvas.height;
+      const ctx = cloneCanvas.getContext("2d");
+      if (!ctx) {
+        return;
+      }
+      ctx.drawImage(canvas, 0, 0);
+    });
+
+    document.body.appendChild(ghost);
+    ghost.addEventListener(
+      "animationend",
+      () => {
+        ghost.remove();
+      },
+      { once: true },
+    );
+  }
 };
 
 const triggerEffect = (name) => {
@@ -135,7 +177,12 @@ const triggerEffect = (name) => {
   }
 
   if (name === "blast") {
+    randomizeAura();
     createGhostBlast();
+  }
+
+  if (name === "bloom" || name === "prism" || name === "zoom") {
+    randomizeAura();
   }
 
   const duration = EFFECT_DURATION_MS[name] ?? 1200;
@@ -214,3 +261,5 @@ term.onData((data) => {
 window.addEventListener("resize", () => {
   fitAddon.fit();
 });
+
+randomizeAura();

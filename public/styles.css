@@ -4,6 +4,12 @@
   --fg: #bdd1be;
   --neon: #4cffc5;
   --shadow: rgba(76, 255, 197, 0.35);
+  --bg-spot-a-x: 78%;
+  --bg-spot-a-y: 24%;
+  --bg-spot-b-x: 12%;
+  --bg-spot-b-y: 85%;
+  --bg-spot-a-color: rgba(255, 39, 89, 0.2);
+  --bg-spot-b-color: rgba(23, 172, 255, 0.22);
 }
 
 * {
@@ -19,12 +25,13 @@ body {
 body {
   overflow: hidden;
   background:
-    radial-gradient(circle at 78% 24%, rgba(255, 39, 89, 0.15), transparent 28%),
-    radial-gradient(circle at 12% 85%, rgba(23, 172, 255, 0.2), transparent 30%),
+    radial-gradient(circle at var(--bg-spot-a-x) var(--bg-spot-a-y), var(--bg-spot-a-color), transparent 32%),
+    radial-gradient(circle at var(--bg-spot-b-x) var(--bg-spot-b-y), var(--bg-spot-b-color), transparent 34%),
     linear-gradient(170deg, var(--bg-0), var(--bg-1));
   color: var(--fg);
   font-family: "Courier New", "Lucida Console", monospace;
   position: relative;
+  transition: background 460ms ease;
 }
 
 body::before {
@@ -66,6 +73,15 @@ body.global-strobe::before {
   transform-style: preserve-3d;
   transition: transform 300ms ease, filter 300ms ease;
   will-change: transform, filter;
+  --halo-a-x: 35%;
+  --halo-a-y: 35%;
+  --halo-b-x: 68%;
+  --halo-b-y: 62%;
+  --halo-c-x: 52%;
+  --halo-c-y: 45%;
+  --halo-a-color: rgba(255, 120, 246, 0.45);
+  --halo-b-color: rgba(75, 255, 218, 0.42);
+  --halo-c-color: rgba(255, 255, 255, 0.3);
 }
 
 .terminal-frame::after {
@@ -76,10 +92,11 @@ body.global-strobe::before {
   opacity: 0;
   mix-blend-mode: screen;
   background:
-    radial-gradient(circle at 35% 35%, rgba(255, 120, 246, 0.45), transparent 44%),
-    radial-gradient(circle at 68% 62%, rgba(75, 255, 218, 0.42), transparent 46%),
-    radial-gradient(circle at 52% 45%, rgba(255, 255, 255, 0.3), transparent 52%);
+    radial-gradient(circle at var(--halo-a-x) var(--halo-a-y), var(--halo-a-color), transparent 44%),
+    radial-gradient(circle at var(--halo-b-x) var(--halo-b-y), var(--halo-b-color), transparent 46%),
+    radial-gradient(circle at var(--halo-c-x) var(--halo-c-y), var(--halo-c-color), transparent 52%);
   filter: blur(24px);
+  transition: background 420ms ease;
 }
 
 .terminal {
@@ -234,11 +251,14 @@ body.global-strobe::before {
   border-radius: 16px;
   overflow: hidden;
   will-change: transform, opacity, filter;
-  animation: ghost-blast-fly 1.25s cubic-bezier(0.1, 0.9, 0.2, 1) forwards;
+  animation:
+    ghost-blast-fly var(--blast-duration, 1120ms) cubic-bezier(0.1, 0.9, 0.2, 1)
+      var(--blast-delay, 0ms) forwards;
   box-shadow:
     0 0 28px rgba(76, 255, 197, 0.95),
     0 0 72px rgba(255, 89, 194, 0.85),
     0 0 120px rgba(255, 255, 255, 0.52);
+  filter: hue-rotate(var(--blast-hue, 0deg));
 }
 
 @keyframes flicker {
@@ -471,17 +491,25 @@ body.global-strobe::before {
 @keyframes ghost-blast-fly {
   0% {
     opacity: 0.75;
-    transform: translate(-50%, -50%) perspective(700px) translateZ(0) scale(1);
+    transform: perspective(850px) translate3d(0, 0, 0) scale(1) rotate(0deg);
     filter: brightness(1.35) saturate(1.6) blur(0);
   }
   45% {
     opacity: 0.95;
-    transform: translate(-50%, -50%) perspective(700px) translateZ(220px) scale(1.55);
+    transform:
+      perspective(850px)
+      translate3d(calc(var(--blast-x, 0px) * 0.3), calc(var(--blast-y, 0px) * 0.3), 180px)
+      scale(1.65)
+      rotate(calc(var(--blast-rotate, 0deg) * 0.5));
     filter: brightness(1.8) saturate(2.4) blur(1px);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) perspective(700px) translateZ(620px) scale(2.75);
+    transform:
+      perspective(850px)
+      translate3d(var(--blast-x, 0px), var(--blast-y, 0px), 720px)
+      scale(var(--blast-scale, 2.9))
+      rotate(var(--blast-rotate, 0deg));
     filter: brightness(2.4) saturate(2.9) blur(9px);
   }
 }
