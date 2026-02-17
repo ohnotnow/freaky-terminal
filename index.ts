@@ -53,6 +53,7 @@ const periodicEffects = [
   "strobe",
   "spin",
   "prism",
+  "blast",
 ] as const;
 
 const bloomWeightedEffects: readonly EffectName[] = [
@@ -63,6 +64,7 @@ const bloomWeightedEffects: readonly EffectName[] = [
   "bloom",
   "zoom",
   "prism",
+  "blast",
   "strobe",
   "glitch",
   "warp",
@@ -116,6 +118,7 @@ const helpLines = [
   "  strobe    white-hot strobe flash",
   "  spin      rotational meltdown",
   "  prism     heavy RGB split",
+  "  blast     ghost-image screen explosion",
   "",
   "Everything else is executed by bash on the host machine.",
   "  cd <dir>  changes cwd for this browser session",
@@ -198,6 +201,7 @@ const runCommand = async (line: string, state: ClientState): Promise<CommandResu
       output: pickRandom(weirdWhispers),
       effects: [
         "bloom",
+        "blast",
         ...Array.from({ length: count }, () => pickRandom(bloomWeightedEffects)),
       ],
     };
@@ -205,7 +209,7 @@ const runCommand = async (line: string, state: ClientState): Promise<CommandResu
   if (lower === "freak") {
     return {
       output: "signal fracture initiated",
-      effects: ["glitch", "zoom", "prism", "strobe", "bloom"],
+      effects: ["glitch", "zoom", "prism", "strobe", "bloom", "blast"],
     };
   }
   if (periodicEffects.includes(lower as EffectName)) {
@@ -269,7 +273,7 @@ const buildServer = (port: number) =>
 
         printLines(ws, [
           "FREAKY TERMINAL ONLINE",
-          "Built-ins: help, clear, time, vibe, freak, tilt, flip, invert, warp, zoom, bloom, strobe, spin, prism",
+          "Built-ins: help, clear, time, vibe, freak, tilt, flip, invert, warp, zoom, bloom, strobe, spin, prism, blast",
           "Everything else executes on the host shell.",
         ]);
         prompt(ws, state);

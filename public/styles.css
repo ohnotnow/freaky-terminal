@@ -214,6 +214,33 @@ body.global-strobe::before {
     drop-shadow(8px 0 0 rgba(0, 220, 255, 0.45));
 }
 
+.terminal-frame.effect-blast {
+  animation: blast-core 880ms cubic-bezier(0.16, 1, 0.3, 1);
+  filter:
+    brightness(1.5)
+    saturate(2.2)
+    contrast(1.25)
+    drop-shadow(0 0 24px rgba(76, 255, 197, 0.95))
+    drop-shadow(0 0 56px rgba(255, 89, 194, 0.88))
+    drop-shadow(0 0 90px rgba(255, 255, 255, 0.6));
+}
+
+.ghost-blast {
+  position: fixed;
+  z-index: 40;
+  margin: 0;
+  transform-origin: center center;
+  pointer-events: none;
+  border-radius: 16px;
+  overflow: hidden;
+  will-change: transform, opacity, filter;
+  animation: ghost-blast-fly 1.25s cubic-bezier(0.1, 0.9, 0.2, 1) forwards;
+  box-shadow:
+    0 0 28px rgba(76, 255, 197, 0.95),
+    0 0 72px rgba(255, 89, 194, 0.85),
+    0 0 120px rgba(255, 255, 255, 0.52);
+}
+
 @keyframes flicker {
   0% {
     opacity: 0.018;
@@ -426,6 +453,36 @@ body.global-strobe::before {
   }
   100% {
     transform: skewX(0deg) translateX(0);
+  }
+}
+
+@keyframes blast-core {
+  0% {
+    transform: scale(1) translateZ(0);
+  }
+  35% {
+    transform: scale(1.06) translateZ(40px);
+  }
+  100% {
+    transform: scale(1) translateZ(0);
+  }
+}
+
+@keyframes ghost-blast-fly {
+  0% {
+    opacity: 0.75;
+    transform: translate(-50%, -50%) perspective(700px) translateZ(0) scale(1);
+    filter: brightness(1.35) saturate(1.6) blur(0);
+  }
+  45% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) perspective(700px) translateZ(220px) scale(1.55);
+    filter: brightness(1.8) saturate(2.4) blur(1px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) perspective(700px) translateZ(620px) scale(2.75);
+    filter: brightness(2.4) saturate(2.9) blur(9px);
   }
 }
 

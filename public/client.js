@@ -76,6 +76,43 @@ const EFFECT_DURATION_MS = {
   strobe: 420,
   spin: 1300,
   prism: 1000,
+  blast: 1400,
+};
+
+const createGhostBlast = () => {
+  const rect = frame.getBoundingClientRect();
+  const ghost = frame.cloneNode(true);
+  ghost.classList.add("ghost-blast");
+  ghost.removeAttribute("id");
+  ghost.style.left = `${rect.left + rect.width / 2}px`;
+  ghost.style.top = `${rect.top + rect.height / 2}px`;
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+
+  const sourceCanvases = frame.querySelectorAll("canvas");
+  const ghostCanvases = ghost.querySelectorAll("canvas");
+  sourceCanvases.forEach((canvas, index) => {
+    const cloneCanvas = ghostCanvases[index];
+    if (!(cloneCanvas instanceof HTMLCanvasElement) || !(canvas instanceof HTMLCanvasElement)) {
+      return;
+    }
+    cloneCanvas.width = canvas.width;
+    cloneCanvas.height = canvas.height;
+    const ctx = cloneCanvas.getContext("2d");
+    if (!ctx) {
+      return;
+    }
+    ctx.drawImage(canvas, 0, 0);
+  });
+
+  document.body.appendChild(ghost);
+  ghost.addEventListener(
+    "animationend",
+    () => {
+      ghost.remove();
+    },
+    { once: true },
+  );
 };
 
 const triggerEffect = (name) => {
@@ -95,6 +132,10 @@ const triggerEffect = (name) => {
     setTimeout(() => {
       document.body.classList.remove("global-strobe");
     }, 320);
+  }
+
+  if (name === "blast") {
+    createGhostBlast();
   }
 
   const duration = EFFECT_DURATION_MS[name] ?? 1200;
