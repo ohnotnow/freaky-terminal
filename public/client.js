@@ -50,6 +50,15 @@ const sendLine = (line) => {
   );
 };
 
+const sendCtrlC = () => {
+  socket.send(
+    JSON.stringify({
+      type: "ctrl_c",
+      data: "",
+    }),
+  );
+};
+
 const triggerGlitchBand = () => {
   glitchBand.classList.remove("active");
   void glitchBand.offsetWidth;
@@ -111,6 +120,12 @@ term.onData((data) => {
     term.write("\r\n");
     sendLine(currentInput);
     resetInput();
+    return;
+  }
+
+  if (data === "\u0003") {
+    resetInput();
+    sendCtrlC();
     return;
   }
 

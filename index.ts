@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
 type ClientMessage = {
-  type: "line";
+  type: "line" | "ctrl_c";
   data: string;
 };
 
@@ -28,6 +28,7 @@ type CommandResult = {
 
 type ClientState = {
   cwd: string;
+  running: Bun.Subprocess<"ignore", "pipe", "pipe"> | null;
 };
 
 const sockets = new Set<ServerWebSocket<unknown>>();
@@ -108,18 +109,24 @@ const tryResolveCdTarget = async (state: ClientState, rawTarget: string): Promis
   return absolute;
 };
 
-const runShellCommand = async (line: string, cwd: string): Promise<string> => {
+const runShellCommand = async (line: string, state: ClientState): Promise<string> => {
   const proc = Bun.spawn(["bash", "-lc", line], {
-    cwd,
+    cwd: state.cwd,
     stdout: "pipe",
     stderr: "pipe",
+    stdin: "ignore",
   });
+  state.running = proc;
 
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
     proc.exited,
-  ]);
+  ]).finally(() => {
+    if (state.running === proc) {
+      state.running = null;
+    }
+  });
 
   const outputChunks: string[] = [];
   if (stdout.trim().length > 0) {
@@ -172,7 +179,7 @@ const runCommand = async (line: string, state: ClientState): Promise<CommandResu
     return { output: `cwd: ${state.cwd}` };
   }
 
-  const output = await runShellCommand(command, state.cwd);
+  const output = await runShellCommand(command, state);
   if (!output) {
     return { output: "" };
   }
@@ -217,7 +224,7 @@ const buildServer = (port: number) =>
     websocket: {
       open(ws) {
         sockets.add(ws);
-        const state: ClientState = { cwd: process.cwd() };
+        const state: ClientState = { cwd: process.cwd(), running: null };
         clientState.set(ws, state);
 
         printLines(ws, [
@@ -243,8 +250,17 @@ const buildServer = (port: number) =>
           return;
         }
 
-        if (!parsed || parsed.type !== "line") {
+        if (!parsed || (parsed.type !== "line" && parsed.type !== "ctrl_c")) {
           printLines(ws, ["unsupported message"]);
+          prompt(ws, state);
+          return;
+        }
+
+        if (parsed.type === "ctrl_c") {
+          if (state.running) {
+            state.running.kill("SIGINT");
+          }
+          printText(ws, "^C");
           prompt(ws, state);
           return;
         }
@@ -299,16 +315,9 @@ setInterval(() => {
     return;
   }
 
-  const whisper = pickRandom(weirdWhispers);
   const effect = pickRandom(periodicEffects);
   for (const ws of sockets) {
-    const state = clientState.get(ws);
-    if (!state) {
-      continue;
-    }
-    printLines(ws, ["", `[ambient] ${whisper}`]);
     emitEffect(ws, effect);
-    prompt(ws, state);
   }
 }, 8_000);
 
