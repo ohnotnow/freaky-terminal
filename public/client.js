@@ -36,6 +36,7 @@ const wsProtocol = window.location.protocol === "https:" ? "wss" : "ws";
 const socket = new WebSocket(`${wsProtocol}://${window.location.host}/ws`);
 
 let currentInput = "";
+let interactiveMode = false;
 
 const resetInput = () => {
   currentInput = "";
@@ -55,6 +56,25 @@ const sendCtrlC = () => {
     JSON.stringify({
       type: "ctrl_c",
       data: "",
+    }),
+  );
+};
+
+const sendInput = (data) => {
+  socket.send(
+    JSON.stringify({
+      type: "input",
+      data,
+    }),
+  );
+};
+
+const sendResize = (cols, rows) => {
+  socket.send(
+    JSON.stringify({
+      type: "resize",
+      cols,
+      rows,
     }),
   );
 };
@@ -192,6 +212,7 @@ const triggerEffect = (name) => {
 };
 
 socket.addEventListener("open", () => {
+  sendResize(term.cols, term.rows);
   term.focus();
 });
 
@@ -213,6 +234,11 @@ socket.addEventListener("message", (event) => {
     return;
   }
 
+  if (payload.type === "mode") {
+    interactiveMode = Boolean(payload.interactive);
+    return;
+  }
+
   if (payload.type === "effect") {
     triggerEffect(payload.name);
   }
@@ -224,6 +250,11 @@ socket.addEventListener("close", () => {
 
 term.onData((data) => {
   if (socket.readyState !== WebSocket.OPEN) {
+    return;
+  }
+
+  if (interactiveMode) {
+    sendInput(data);
     return;
   }
 
@@ -260,6 +291,9 @@ term.onData((data) => {
 
 window.addEventListener("resize", () => {
   fitAddon.fit();
+  if (socket.readyState === WebSocket.OPEN) {
+    sendResize(term.cols, term.rows);
+  }
 });
 
 randomizeAura();

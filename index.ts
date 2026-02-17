@@ -1,17 +1,36 @@
 import type { Server, ServerWebSocket } from "bun";
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
-type ClientMessage = {
-  type: "line" | "ctrl_c";
-  data: string;
-};
+type ClientMessage =
+  | {
+      type: "line";
+      data: string;
+    }
+  | {
+      type: "ctrl_c";
+      data: string;
+    }
+  | {
+      type: "input";
+      data: string;
+    }
+  | {
+      type: "resize";
+      cols: number;
+      rows: number;
+    };
 
 type ServerMessage =
   | {
       type: "print";
       data: string;
+    }
+  | {
+      type: "mode";
+      interactive: boolean;
     }
   | {
       type: "effect";
@@ -24,11 +43,14 @@ type CommandResult = {
   output?: string;
   effects?: EffectName[];
   clear?: boolean;
+  deferPrompt?: boolean;
 };
 
 type ClientState = {
   cwd: string;
-  running: Bun.Subprocess<"ignore", "pipe", "pipe"> | null;
+  running: Bun.Subprocess<"pipe", "pipe", "pipe"> | null;
+  cols: number;
+  rows: number;
 };
 
 const sockets = new Set<ServerWebSocket<unknown>>();
@@ -96,6 +118,11 @@ const emitEffect = (ws: ServerWebSocket<unknown>, name: EffectName) => {
   ws.send(JSON.stringify(payload));
 };
 
+const emitMode = (ws: ServerWebSocket<unknown>, interactive: boolean) => {
+  const payload: ServerMessage = { type: "mode", interactive };
+  ws.send(JSON.stringify(payload));
+};
+
 const formatPrompt = (cwd: string) => `freaky:${cwd}> `;
 
 const prompt = (ws: ServerWebSocket<unknown>, state: ClientState) => {
@@ -145,40 +172,148 @@ const tryResolveCdTarget = async (state: ClientState, rawTarget: string): Promis
   return absolute;
 };
 
-const runShellCommand = async (line: string, state: ClientState): Promise<string> => {
-  const proc = Bun.spawn(["bash", "-lc", line], {
+const closeActiveTerminal = (state: ClientState) => {
+  if (state.running) {
+    state.running.kill("SIGKILL");
+    state.running = null;
+  }
+};
+
+const pickShell = () => {
+  const shell = process.env.SHELL;
+  if (shell && isAbsolute(shell)) {
+    return shell;
+  }
+  const candidates = ["/bin/bash", "/bin/zsh", "/bin/sh"];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return "/bin/sh";
+};
+
+const runInteractiveShellCommand = (
+  ws: ServerWebSocket<unknown>,
+  line: string,
+  state: ClientState,
+) => {
+  closeActiveTerminal(state);
+  const shell = pickShell();
+  const payload = JSON.stringify({
+    shell,
+    command: line,
     cwd: state.cwd,
+    cols: state.cols,
+    rows: state.rows,
+    env: process.env,
+  });
+
+  const proc = Bun.spawn(["node", "./pty-helper.cjs", payload], {
+    cwd: process.cwd(),
+    stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
-    stdin: "ignore",
   });
   state.running = proc;
+  emitMode(ws, true);
 
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]).finally(() => {
+  let pending = "";
+  let ptyExitCode: number | null = null;
+
+  const decoder = new TextDecoder();
+  const stdoutReader = proc.stdout.getReader();
+  void (async () => {
+    try {
+      while (true) {
+        const { done, value } = await stdoutReader.read();
+        if (done) {
+          break;
+        }
+        pending += decoder.decode(value, { stream: true });
+        while (true) {
+          const newlineIndex = pending.indexOf("\n");
+          if (newlineIndex === -1) {
+            break;
+          }
+          const line = pending.slice(0, newlineIndex);
+          pending = pending.slice(newlineIndex + 1);
+
+          if (!line.trim()) {
+            continue;
+          }
+
+          try {
+            const message = JSON.parse(line) as
+              | { type: "data"; data: string }
+              | { type: "exit"; exitCode: number; signal?: number };
+
+            if (!clientState.has(ws)) {
+              continue;
+            }
+            if (message.type === "data") {
+              printText(ws, message.data);
+            }
+            if (message.type === "exit") {
+              ptyExitCode = message.signal !== undefined
+                ? 128 + message.signal
+                : message.exitCode;
+            }
+          } catch {
+            if (clientState.has(ws)) {
+              printText(ws, line);
+            }
+          }
+        }
+      }
+    } finally {
+      stdoutReader.releaseLock();
+    }
+  })();
+
+  const stderrReader = proc.stderr.getReader();
+  void (async () => {
+    const stderrDecoder = new TextDecoder();
+    try {
+      while (true) {
+        const { done, value } = await stderrReader.read();
+        if (done) {
+          break;
+        }
+        if (!clientState.has(ws)) {
+          continue;
+        }
+        const chunk = stderrDecoder.decode(value, { stream: true });
+        if (chunk.length > 0) {
+          printText(ws, chunk);
+        }
+      }
+    } finally {
+      stderrReader.releaseLock();
+    }
+  })();
+
+  void proc.exited.then((exitCode) => {
     if (state.running === proc) {
       state.running = null;
     }
+    if (!clientState.has(ws)) {
+      return;
+    }
+    emitMode(ws, false);
+    const code = ptyExitCode ?? exitCode;
+    if (code !== 0) {
+      printText(ws, `\r\n[exit ${code}]`);
+    }
+    prompt(ws, state);
   });
-
-  const outputChunks: string[] = [];
-  if (stdout.trim().length > 0) {
-    outputChunks.push(stdout.trimEnd());
-  }
-  if (stderr.trim().length > 0) {
-    outputChunks.push(stderr.trimEnd());
-  }
-  if (exitCode !== 0) {
-    outputChunks.push(`[exit ${exitCode}]`);
-  }
-
-  return outputChunks.join("\r\n");
 };
 
-const runCommand = async (line: string, state: ClientState): Promise<CommandResult> => {
+const runCommand = async (
+  ws: ServerWebSocket<unknown>,
+  line: string,
+  state: ClientState,
+): Promise<CommandResult> => {
   const command = line.trim();
   if (!command) {
     return {};
@@ -223,11 +358,8 @@ const runCommand = async (line: string, state: ClientState): Promise<CommandResu
     return { output: `cwd: ${state.cwd}` };
   }
 
-  const output = await runShellCommand(command, state);
-  if (!output) {
-    return { output: "" };
-  }
-  return { output };
+  runInteractiveShellCommand(ws, command, state);
+  return { deferPrompt: true };
 };
 
 const staticFile = (path: string): Response | null => {
@@ -268,7 +400,12 @@ const buildServer = (port: number) =>
     websocket: {
       open(ws) {
         sockets.add(ws);
-        const state: ClientState = { cwd: process.cwd(), running: null };
+        const state: ClientState = {
+          cwd: process.cwd(),
+          running: null,
+          cols: 80,
+          rows: 24,
+        };
         clientState.set(ws, state);
 
         printLines(ws, [
@@ -294,23 +431,54 @@ const buildServer = (port: number) =>
           return;
         }
 
-        if (!parsed || (parsed.type !== "line" && parsed.type !== "ctrl_c")) {
+        if (
+          !parsed ||
+          !["line", "ctrl_c", "input", "resize"].includes(parsed.type)
+        ) {
           printLines(ws, ["unsupported message"]);
           prompt(ws, state);
           return;
         }
 
+        if (parsed.type === "resize") {
+          if (Number.isFinite(parsed.cols) && Number.isFinite(parsed.rows)) {
+            state.cols = Math.max(20, Math.floor(parsed.cols));
+            state.rows = Math.max(5, Math.floor(parsed.rows));
+            if (state.running?.stdin && typeof state.running.stdin !== "number") {
+              state.running.stdin.write(
+                `${JSON.stringify({ type: "resize", cols: state.cols, rows: state.rows })}\n`,
+              );
+            }
+          }
+          return;
+        }
+
+        if (parsed.type === "input") {
+          if (state.running) {
+            if (state.running.stdin && typeof state.running.stdin !== "number") {
+              state.running.stdin.write(
+                `${JSON.stringify({ type: "input", data: parsed.data })}\n`,
+              );
+            }
+          }
+          return;
+        }
+
         if (parsed.type === "ctrl_c") {
           if (state.running) {
-            state.running.kill("SIGINT");
+            if (state.running.stdin && typeof state.running.stdin !== "number") {
+              state.running.stdin.write(`${JSON.stringify({ type: "signal", signal: "SIGINT" })}\n`);
+            }
           }
-          printText(ws, "^C");
-          prompt(ws, state);
+          if (!state.running) {
+            printText(ws, "^C");
+            prompt(ws, state);
+          }
           return;
         }
 
         try {
-          const result = await runCommand(parsed.data, state);
+          const result = await runCommand(ws, parsed.data, state);
           if (result.clear) {
             printText(ws, "\u001Bc");
           }
@@ -322,6 +490,9 @@ const buildServer = (port: number) =>
               emitEffect(ws, effect);
             }
           }
+          if (result.deferPrompt) {
+            return;
+          }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           printLines(ws, [`error: ${message}`]);
@@ -330,6 +501,13 @@ const buildServer = (port: number) =>
         prompt(ws, state);
       },
       close(ws) {
+        const state = clientState.get(ws);
+        if (state?.running) {
+          state.running.kill("SIGKILL");
+        }
+        if (state) {
+          closeActiveTerminal(state);
+        }
         sockets.delete(ws);
         clientState.delete(ws);
       },
