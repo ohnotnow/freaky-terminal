@@ -1,3 +1,8 @@
+import type { Server, ServerWebSocket } from "bun";
+import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, resolve } from "node:path";
+
 type ClientMessage = {
   type: "line";
   data: string;
@@ -13,12 +18,20 @@ type ServerMessage =
       name: string;
     };
 
+type EffectName = "glitch" | "tilt" | "flip" | "invert" | "warp";
+
 type CommandResult = {
-  output: string[];
+  output?: string;
   effect?: EffectName;
+  clear?: boolean;
+};
+
+type ClientState = {
+  cwd: string;
 };
 
 const sockets = new Set<ServerWebSocket<unknown>>();
+const clientState = new Map<ServerWebSocket<unknown>, ClientState>();
 
 const weirdWhispers = [
   "static climbs the glass...",
@@ -26,22 +39,25 @@ const weirdWhispers = [
   "memory trail: 03:13:37",
   "the cursor is looking back",
   "phosphor bloom over threshold",
-];
+] as const;
 
 const periodicEffects = ["glitch", "tilt", "flip", "invert", "warp"] as const;
-type EffectName = (typeof periodicEffects)[number];
 
 const pickRandom = <T>(items: readonly T[]): T => {
   const index = Math.floor(Math.random() * items.length);
   return items[index] ?? items[0]!;
 };
 
-const print = (ws: ServerWebSocket<unknown>, lines: string[]) => {
+const printText = (ws: ServerWebSocket<unknown>, text: string) => {
   const payload: ServerMessage = {
     type: "print",
-    data: lines.join("\r\n"),
+    data: text,
   };
   ws.send(JSON.stringify(payload));
+};
+
+const printLines = (ws: ServerWebSocket<unknown>, lines: string[]) => {
+  printText(ws, lines.join("\r\n"));
 };
 
 const emitEffect = (ws: ServerWebSocket<unknown>, name: EffectName) => {
@@ -49,8 +65,10 @@ const emitEffect = (ws: ServerWebSocket<unknown>, name: EffectName) => {
   ws.send(JSON.stringify(payload));
 };
 
-const prompt = (ws: ServerWebSocket<unknown>) => {
-  print(ws, ["", "freaky> "]);
+const formatPrompt = (cwd: string) => `freaky:${cwd}> `;
+
+const prompt = (ws: ServerWebSocket<unknown>, state: ClientState) => {
+  printText(ws, `\r\n${formatPrompt(state.cwd)}`);
 };
 
 const helpLines = [
@@ -64,38 +82,101 @@ const helpLines = [
   "  flip      rotating flip effect",
   "  invert    reverse colors",
   "  warp      diagonal distortion",
-];
+  "",
+  "Everything else is executed by bash on the host machine.",
+  "  cd <dir>  changes cwd for this browser session",
+] as const;
 
-const runCommand = (line: string): CommandResult => {
-  const command = line.trim().toLowerCase();
+const tryResolveCdTarget = async (state: ClientState, rawTarget: string): Promise<string> => {
+  const trimmed = rawTarget.trim();
+  const unquoted =
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+      ? trimmed.slice(1, -1)
+      : trimmed;
+
+  const expanded = unquoted === "~" || unquoted.startsWith("~/")
+    ? `${homedir()}${unquoted.slice(1)}`
+    : unquoted;
+
+  const target = expanded.length === 0 ? homedir() : expanded;
+  const absolute = isAbsolute(target) ? target : resolve(state.cwd, target);
+  const info = await stat(absolute);
+  if (!info.isDirectory()) {
+    throw new Error("not a directory");
+  }
+  return absolute;
+};
+
+const runShellCommand = async (line: string, cwd: string): Promise<string> => {
+  const proc = Bun.spawn(["bash", "-lc", line], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+
+  const outputChunks: string[] = [];
+  if (stdout.trim().length > 0) {
+    outputChunks.push(stdout.trimEnd());
+  }
+  if (stderr.trim().length > 0) {
+    outputChunks.push(stderr.trimEnd());
+  }
+  if (exitCode !== 0) {
+    outputChunks.push(`[exit ${exitCode}]`);
+  }
+
+  return outputChunks.join("\r\n");
+};
+
+const runCommand = async (line: string, state: ClientState): Promise<CommandResult> => {
+  const command = line.trim();
   if (!command) {
-    return { output: [] };
+    return {};
   }
 
-  if (command === "help") {
-    return { output: helpLines };
+  const lower = command.toLowerCase();
+
+  if (lower === "help") {
+    return { output: helpLines.join("\r\n") };
   }
-  if (command === "clear") {
-    return { output: ["\u001Bc"] };
+  if (lower === "clear") {
+    return { clear: true };
   }
-  if (command === "time") {
-    return { output: [`server time: ${new Date().toLocaleString()}`] };
+  if (lower === "time") {
+    return { output: `server time: ${new Date().toLocaleString()}` };
   }
-  if (command === "vibe") {
-    const whisper = pickRandom(weirdWhispers);
-    const effect = pickRandom(periodicEffects);
-    return { output: [whisper], effect };
+  if (lower === "vibe") {
+    return {
+      output: pickRandom(weirdWhispers),
+      effect: pickRandom(periodicEffects),
+    };
   }
-  if (command === "freak") {
-    return { output: ["signal fracture initiated"], effect: "glitch" };
+  if (lower === "freak") {
+    return { output: "signal fracture initiated", effect: "glitch" };
   }
-  if (periodicEffects.includes(command as EffectName)) {
-    return { output: [`effect: ${command}`], effect: command as EffectName };
+  if (periodicEffects.includes(lower as EffectName)) {
+    return { output: `effect: ${lower}`, effect: lower as EffectName };
   }
 
-  return {
-    output: [`unknown command: ${command}`, "type `help` to see available commands"],
-  };
+  if (lower === "cd" || lower.startsWith("cd ")) {
+    const rawTarget = command.slice(2).trim();
+    const nextCwd = await tryResolveCdTarget(state, rawTarget);
+    state.cwd = nextCwd;
+    return { output: `cwd: ${state.cwd}` };
+  }
+
+  const output = await runShellCommand(command, state.cwd);
+  if (!output) {
+    return { output: "" };
+  }
+  return { output };
 };
 
 const staticFile = (path: string): Response | null => {
@@ -136,41 +217,59 @@ const buildServer = (port: number) =>
     websocket: {
       open(ws) {
         sockets.add(ws);
-        print(ws, [
+        const state: ClientState = { cwd: process.cwd() };
+        clientState.set(ws, state);
+
+        printLines(ws, [
           "FREAKY TERMINAL ONLINE",
-          "Type `help` for commands. Type `vibe` to trigger a random visual mutation.",
+          "Built-ins: help, clear, time, vibe, freak, tilt, flip, invert, warp",
+          "Everything else executes on the host shell.",
         ]);
-        prompt(ws);
+        prompt(ws, state);
       },
-      message(ws, data) {
+      async message(ws, data) {
+        const state = clientState.get(ws);
+        if (!state) {
+          printLines(ws, ["missing client state"]);
+          return;
+        }
+
         let parsed: ClientMessage | null = null;
         try {
           parsed = JSON.parse(String(data)) as ClientMessage;
         } catch {
-          print(ws, ["malformed message"]);
-          prompt(ws);
+          printLines(ws, ["malformed message"]);
+          prompt(ws, state);
           return;
         }
 
         if (!parsed || parsed.type !== "line") {
-          print(ws, ["unsupported message"]);
-          prompt(ws);
+          printLines(ws, ["unsupported message"]);
+          prompt(ws, state);
           return;
         }
 
-        const result = runCommand(parsed.data);
-        if (result.output[0] === "\u001Bc") {
-          print(ws, ["\u001Bc"]);
-        } else if (result.output.length > 0) {
-          print(ws, result.output);
+        try {
+          const result = await runCommand(parsed.data, state);
+          if (result.clear) {
+            printText(ws, "\u001Bc");
+          }
+          if (result.output !== undefined) {
+            printText(ws, result.output);
+          }
+          if (result.effect) {
+            emitEffect(ws, result.effect);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          printLines(ws, [`error: ${message}`]);
         }
-        if (result.effect) {
-          emitEffect(ws, result.effect);
-        }
-        prompt(ws);
+
+        prompt(ws, state);
       },
       close(ws) {
         sockets.delete(ws);
+        clientState.delete(ws);
       },
     },
   });
@@ -203,11 +302,14 @@ setInterval(() => {
   const whisper = pickRandom(weirdWhispers);
   const effect = pickRandom(periodicEffects);
   for (const ws of sockets) {
-    print(ws, ["", `[ambient] ${whisper}`]);
+    const state = clientState.get(ws);
+    if (!state) {
+      continue;
+    }
+    printLines(ws, ["", `[ambient] ${whisper}`]);
     emitEffect(ws, effect);
-    prompt(ws);
+    prompt(ws, state);
   }
 }, 8_000);
 
 console.log(`Freaky terminal server listening on http://localhost:${server.port}`);
-import type { Server, ServerWebSocket } from "bun";

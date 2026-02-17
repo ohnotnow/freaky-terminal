@@ -38,3 +38,6 @@ bun run start
 - `flip`
 - `invert`
 - `warp`
+- `cd <dir>` (changes working directory for your browser session)
+
+Any other command is executed via `bash -lc` on the host machine in the current session directory.
