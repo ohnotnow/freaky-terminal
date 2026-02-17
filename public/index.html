@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Freaky Terminal</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm/css/xterm.css" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="stage">
+      <section id="terminal-frame" class="terminal-frame" aria-label="Freaky terminal">
+        <div id="terminal" class="terminal"></div>
+        <div class="glow"></div>
+      </section>
+    </main>
+
+    <div class="scanlines"></div>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+    <div class="flicker"></div>
+    <div id="glitch-band" class="glitch-band"></div>
+
+    <script type="module" src="/client.js"></script>
+  </body>
+</html>

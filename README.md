@@ -1,15 +1,40 @@
 # freaky-terminal
 
-To install dependencies:
+Retro browser terminal powered by Bun + xterm.js with built-in glitch/CRT/3D distortion effects.
+
+## Install
 
 ```bash
 bun install
 ```
 
-To run:
+## Run (dev)
 
 ```bash
-bun run index.ts
+bun run dev
 ```
 
-This project was created using `bun init` in bun v1.3.3. [Bun](https://bun.com) is a fast all-in-one JavaScript runtime.
+Open http://localhost:3000
+If that port is busy, set one explicitly:
+
+```bash
+PORT=3210 bun run dev
+```
+
+## Run (non-hot)
+
+```bash
+bun run start
+```
+
+## Commands
+
+- `help`
+- `clear`
+- `time`
+- `vibe`
+- `freak`
+- `tilt`
+- `flip`
+- `invert`
+- `warp`
