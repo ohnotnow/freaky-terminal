@@ -18,11 +18,11 @@ type ServerMessage =
       name: string;
     };
 
-type EffectName = "glitch" | "tilt" | "flip" | "invert" | "warp";
+type EffectName = (typeof periodicEffects)[number];
 
 type CommandResult = {
   output?: string;
-  effect?: EffectName;
+  effects?: EffectName[];
   clear?: boolean;
 };
 
@@ -42,7 +42,18 @@ const weirdWhispers = [
   "phosphor bloom over threshold",
 ] as const;
 
-const periodicEffects = ["glitch", "tilt", "flip", "invert", "warp"] as const;
+const periodicEffects = [
+  "glitch",
+  "tilt",
+  "flip",
+  "invert",
+  "warp",
+  "zoom",
+  "bloom",
+  "strobe",
+  "spin",
+  "prism",
+] as const;
 
 const pickRandom = <T>(items: readonly T[]): T => {
   const index = Math.floor(Math.random() * items.length);
@@ -83,6 +94,11 @@ const helpLines = [
   "  flip      rotating flip effect",
   "  invert    reverse colors",
   "  warp      diagonal distortion",
+  "  zoom      violent zoom pulse",
+  "  bloom     neon bloom overdrive",
+  "  strobe    white-hot strobe flash",
+  "  spin      rotational meltdown",
+  "  prism     heavy RGB split",
   "",
   "Everything else is executed by bash on the host machine.",
   "  cd <dir>  changes cwd for this browser session",
@@ -160,16 +176,20 @@ const runCommand = async (line: string, state: ClientState): Promise<CommandResu
     return { output: `server time: ${new Date().toLocaleString()}` };
   }
   if (lower === "vibe") {
+    const count = 2 + Math.floor(Math.random() * 3);
     return {
       output: pickRandom(weirdWhispers),
-      effect: pickRandom(periodicEffects),
+      effects: Array.from({ length: count }, () => pickRandom(periodicEffects)),
     };
   }
   if (lower === "freak") {
-    return { output: "signal fracture initiated", effect: "glitch" };
+    return {
+      output: "signal fracture initiated",
+      effects: ["glitch", "zoom", "prism", "strobe", "bloom"],
+    };
   }
   if (periodicEffects.includes(lower as EffectName)) {
-    return { output: `effect: ${lower}`, effect: lower as EffectName };
+    return { output: `effect: ${lower}`, effects: [lower as EffectName] };
   }
 
   if (lower === "cd" || lower.startsWith("cd ")) {
@@ -229,7 +249,7 @@ const buildServer = (port: number) =>
 
         printLines(ws, [
           "FREAKY TERMINAL ONLINE",
-          "Built-ins: help, clear, time, vibe, freak, tilt, flip, invert, warp",
+          "Built-ins: help, clear, time, vibe, freak, tilt, flip, invert, warp, zoom, bloom, strobe, spin, prism",
           "Everything else executes on the host shell.",
         ]);
         prompt(ws, state);
@@ -273,8 +293,10 @@ const buildServer = (port: number) =>
           if (result.output !== undefined) {
             printText(ws, result.output);
           }
-          if (result.effect) {
-            emitEffect(ws, result.effect);
+          if (result.effects) {
+            for (const effect of result.effects) {
+              emitEffect(ws, effect);
+            }
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -311,14 +333,16 @@ if (!server) {
 }
 
 setInterval(() => {
-  if (sockets.size === 0 || Math.random() > 0.25) {
+  if (sockets.size === 0 || Math.random() > 0.9) {
     return;
   }
 
-  const effect = pickRandom(periodicEffects);
+  const burstSize = 2 + Math.floor(Math.random() * 4);
   for (const ws of sockets) {
-    emitEffect(ws, effect);
+    for (let i = 0; i < burstSize; i += 1) {
+      emitEffect(ws, pickRandom(periodicEffects));
+    }
   }
-}, 8_000);
+}, 1_200);
 
 console.log(`Freaky terminal server listening on http://localhost:${server.port}`);

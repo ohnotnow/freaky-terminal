@@ -65,19 +65,42 @@ const triggerGlitchBand = () => {
   glitchBand.classList.add("active");
 };
 
+const EFFECT_DURATION_MS = {
+  glitch: 900,
+  tilt: 1100,
+  flip: 1200,
+  invert: 950,
+  warp: 1100,
+  zoom: 700,
+  bloom: 1200,
+  strobe: 420,
+  spin: 1300,
+  prism: 1000,
+};
+
 const triggerEffect = (name) => {
   const effectClass = `effect-${name}`;
   frame.classList.remove(effectClass);
   void frame.offsetWidth;
   frame.classList.add(effectClass);
 
-  if (name === "glitch" || Math.random() > 0.6) {
+  if (name === "glitch" || name === "strobe" || name === "prism" || Math.random() > 0.35) {
     triggerGlitchBand();
   }
 
+  if (name === "strobe") {
+    document.body.classList.remove("global-strobe");
+    void document.body.offsetWidth;
+    document.body.classList.add("global-strobe");
+    setTimeout(() => {
+      document.body.classList.remove("global-strobe");
+    }, 320);
+  }
+
+  const duration = EFFECT_DURATION_MS[name] ?? 1200;
   setTimeout(() => {
     frame.classList.remove(effectClass);
-  }, 1400);
+  }, duration);
 };
 
 socket.addEventListener("open", () => {
