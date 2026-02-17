@@ -219,7 +219,6 @@ const runInteractiveShellCommand = (
   emitMode(ws, true);
 
   let pending = "";
-  let ptyExitCode: number | null = null;
 
   const decoder = new TextDecoder();
   const stdoutReader = proc.stdout.getReader();
@@ -255,9 +254,7 @@ const runInteractiveShellCommand = (
               printText(ws, message.data);
             }
             if (message.type === "exit") {
-              ptyExitCode = message.signal !== undefined
-                ? 128 + message.signal
-                : message.exitCode;
+              // No-op: interactive command exit codes are intentionally not printed.
             }
           } catch {
             if (clientState.has(ws)) {
@@ -301,10 +298,6 @@ const runInteractiveShellCommand = (
       return;
     }
     emitMode(ws, false);
-    const code = ptyExitCode ?? exitCode;
-    if (code !== 0) {
-      printText(ws, `\r\n[exit ${code}]`);
-    }
     prompt(ws, state);
   });
 };
